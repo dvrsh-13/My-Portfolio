@@ -78,12 +78,7 @@ export function initPanelAnimations() {
         entries.forEach((entry) => {
           if (entry.isIntersecting) {
             const panel = entry.target as HTMLElement;
-            const section = panel.dataset.section;
-            if (section === "hero" || section === "transition") return;
-            if (panel.dataset.animated !== "true") {
-              panel.dataset.animated = "true";
-              playPanelEntrance(panel, section);
-            }
+            triggerPanelEntranceByElement(panel);
           }
         });
       },
@@ -100,6 +95,20 @@ export function initPanelAnimations() {
 
   // Check initial visibility in case first panels are in view on desktop
   checkPanelEntrances();
+}
+
+export function triggerPanelEntranceByElement(panel: HTMLElement) {
+  const prefersReducedMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (prefersReducedMotion) return;
+
+  const section = panel.dataset.section;
+  if (section === "hero" || section === "transition") return;
+  if (panel.dataset.animated === "true") return;
+
+  panel.dataset.animated = "true";
+  playPanelEntrance(panel, section);
 }
 
 export function checkPanelEntrances() {
@@ -153,26 +162,26 @@ function playPanelEntrance(panel: HTMLElement, section?: string) {
     const focusItems = mainContent.querySelectorAll(".md\\:border-l > div");
 
     if (headline) {
-      tl.to(headline, { opacity: 1, y: 0, filter: "blur(0px)", clearProps: "filter", duration: 1.25 }, 0.12);
+      tl.to(headline, { opacity: 1, y: 0, filter: "blur(0px)", clearProps: "filter", duration: 1.1 }, 0.1);
     }
     if (bio) {
-      tl.to(bio, { opacity: 1, y: 0, duration: 1.15 }, 0.28);
+      tl.to(bio, { opacity: 1, y: 0, duration: 1.0 }, 0.24);
     }
     if (buttons) {
-      tl.to(buttons, { opacity: 1, y: 0, duration: 1.05 }, 0.4);
+      tl.to(buttons, { opacity: 1, y: 0, duration: 0.95 }, 0.34);
     }
     if (focusItems.length) {
-      tl.to(focusItems, { opacity: 1, y: 0, duration: 1.1, stagger: 0.12 }, 0.22);
+      tl.to(focusItems, { opacity: 1, y: 0, duration: 1.0, stagger: 0.1 }, 0.18);
     }
   } else if (section === "education") {
     const eduContainer = mainContent.querySelector("[data-dynamic-education]");
     const comps = mainContent.querySelectorAll(".grid > div");
 
     if (eduContainer) {
-      tl.to(eduContainer, { opacity: 1, y: 0, filter: "blur(0px)", clearProps: "filter", duration: 1.25 }, 0.12);
+      tl.to(eduContainer, { opacity: 1, y: 0, filter: "blur(0px)", clearProps: "filter", duration: 1.1 }, 0.1);
     }
     if (comps.length) {
-      tl.to(comps, { opacity: 1, y: 0, duration: 1.1, stagger: 0.14 }, 0.35);
+      tl.to(comps, { opacity: 1, y: 0, duration: 1.0, stagger: 0.12 }, 0.3);
     }
   } else if (section === "projects") {
     const items = mainContent.querySelectorAll(".work-item");
@@ -180,40 +189,40 @@ function playPanelEntrance(panel: HTMLElement, section?: string) {
     const hoverFrame = mainContent.querySelector("#project-hover-frame");
 
     if (items.length) {
-      tl.to(items, { opacity: 1, x: 0, filter: "blur(0px)", clearProps: "filter", duration: 1.15, stagger: 0.095 }, 0.12);
+      tl.to(items, { opacity: 1, x: 0, filter: "blur(0px)", clearProps: "filter", duration: 1.05, stagger: 0.085 }, 0.1);
     }
     if (viewAllBtn) {
-      tl.to(viewAllBtn, { opacity: 1, y: 0, duration: 1.05 }, 0.4);
+      tl.to(viewAllBtn, { opacity: 1, y: 0, duration: 0.95 }, 0.34);
     }
     if (hoverFrame) {
-      tl.to(hoverFrame, { scale: 1, duration: 1.15 }, 0.25);
+      tl.to(hoverFrame, { scale: 1, duration: 1.0 }, 0.22);
     }
   } else if (section === "blog") {
     const blogItems = mainContent.querySelectorAll("[data-dynamic-blogs] > *");
     const viewAllBtn = mainContent.querySelector("button[data-open-view]");
 
     if (blogItems.length) {
-      tl.to(blogItems, { opacity: 1, y: 0, filter: "blur(0px)", clearProps: "filter", duration: 1.15, stagger: 0.105 }, 0.12);
+      tl.to(blogItems, { opacity: 1, y: 0, filter: "blur(0px)", clearProps: "filter", duration: 1.05, stagger: 0.095 }, 0.1);
     }
     if (viewAllBtn) {
-      tl.to(viewAllBtn, { opacity: 1, y: 0, duration: 1.05 }, 0.4);
+      tl.to(viewAllBtn, { opacity: 1, y: 0, duration: 0.95 }, 0.34);
     }
   } else if (section === "experience") {
     const expItems = mainContent.querySelectorAll("[data-dynamic-experience] > *");
     const viewAllBtn = mainContent.querySelector("button[data-open-view]");
 
     if (expItems.length) {
-      tl.to(expItems, { opacity: 1, y: 0, filter: "blur(0px)", clearProps: "filter", duration: 1.15, stagger: 0.105 }, 0.12);
+      tl.to(expItems, { opacity: 1, y: 0, filter: "blur(0px)", clearProps: "filter", duration: 1.05, stagger: 0.095 }, 0.1);
     }
     if (viewAllBtn) {
-      tl.to(viewAllBtn, { opacity: 1, y: 0, duration: 1.05 }, 0.4);
+      tl.to(viewAllBtn, { opacity: 1, y: 0, duration: 0.95 }, 0.34);
     }
   } else if (section === "contact") {
     const headline = mainContent.querySelector("h2");
     const contactLinks = mainContent.querySelectorAll("a, .font-mono");
 
     if (headline) {
-      tl.to(headline, { opacity: 1, y: 0, filter: "blur(0px)", clearProps: "filter", duration: 1.38 }, 0.12);
+      tl.to(headline, { opacity: 1, y: 0, filter: "blur(0px)", clearProps: "filter", duration: 1.2 }, 0.1);
     }
     if (contactLinks.length) {
       tl.to(contactLinks, { opacity: 1, y: 0, duration: 1.05, stagger: 0.095 }, 0.28);

@@ -41,7 +41,7 @@ npm install
 ```bash
 npm run dev
 ```
-Open `http://localhost:5173` to explore the live portfolio.
+Open `http://localhost:3000` to explore the live portfolio.
 
 ### 3. Customising Content
 Customise your portfolio content by modifying the structured data records directly in `src/data/portfolioData.ts`.

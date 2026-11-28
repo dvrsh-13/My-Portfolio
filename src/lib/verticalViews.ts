@@ -1,7 +1,7 @@
 import gsap from "gsap";
 import { cms } from "./cmsStore";
 import { lockScroll } from "./smoothScroll";
-import { escapeHtml } from "./utils";
+import { escapeHtml, setBackgroundInert, trapFocusInContainer } from "./utils";
 
 let isArchiveOpen = false;
 let isArchiveClosing = false;
@@ -14,15 +14,80 @@ let currentArchiveCategory: "experience" | "projects" | "blogs" | null = null;
 let currentBlogPostId: string | null = null;
 let currentProjectId: string | null = null;
 
-let lastFocusedElement: HTMLElement | null = null;
+const focusReturnStack: HTMLElement[] = [];
 
-function clearModalQueryParams() {
-  if (window.location.search) {
-    const url = new URL(window.location.href);
-    url.searchParams.delete("view");
-    url.searchParams.delete("post");
-    url.searchParams.delete("project");
-    window.history.replaceState({}, "", url.pathname + (url.search ? url.search : ""));
+function pushFocusReturn(el: HTMLElement | null) {
+  if (el && el !== document.body) {
+    focusReturnStack.push(el);
+  }
+}
+
+function popFocusReturn() {
+  const prev = focusReturnStack.pop();
+  prev?.focus({ preventScroll: true });
+}
+
+function updateBackgroundModalState() {
+  const anyOpen = isArchiveOpen || isArticleOpen || isProjectOpen;
+  setBackgroundInert(anyOpen, true);
+  if (!anyOpen) {
+    lockScroll(false);
+  }
+}
+
+function setModalRoute(routePath: string) {
+  if (typeof window === "undefined") return;
+  const cleanRoute = routePath.startsWith("#/") ? routePath : `#/${routePath.replace(/^\/+/, "")}`;
+  window.history.replaceState({}, "", `${window.location.pathname}${cleanRoute}`);
+}
+
+function clearModalRoute() {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  url.searchParams.delete("view");
+  url.searchParams.delete("post");
+  url.searchParams.delete("project");
+  const cleanHash = url.hash.startsWith("#/") ? "" : url.hash;
+  window.history.replaceState({}, "", url.pathname + (url.search ? url.search : "") + cleanHash);
+}
+
+function syncRouteFromLocation(immediate = false) {
+  if (typeof window === "undefined") return;
+
+  const hash = window.location.hash;
+  if (hash.startsWith("#/")) {
+    const parts = hash.slice(2).split("/").filter(Boolean).map(decodeURIComponent);
+    const [kind, slug] = parts;
+    if (kind === "projects" && slug) {
+      openProjectDetail(slug, immediate);
+      return;
+    }
+    if (kind === "blog" && slug) {
+      openBlogPost(slug, immediate);
+      return;
+    }
+    if (kind === "projects" || kind === "experience") {
+      openArchiveView(kind, immediate);
+      return;
+    }
+    if (kind === "blog" || kind === "blogs") {
+      openArchiveView("blogs", immediate);
+      return;
+    }
+  }
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const testView = urlParams.get("view");
+  if (testView === "experience" || testView === "projects" || testView === "blogs") {
+    openArchiveView(testView, true);
+  }
+  const testPost = urlParams.get("post");
+  if (testPost) {
+    openBlogPost(testPost, true);
+  }
+  const testProject = urlParams.get("project");
+  if (testProject) {
+    openProjectDetail(testProject, true);
   }
 }
 
@@ -81,17 +146,27 @@ export function initVerticalViews() {
     btn.addEventListener("click", closeProjectDetail);
   });
 
-  // Global ESC key listener with robust ordering & debounce guard
+  // Global ESC & Tab focus trap listener across open overlays
   window.addEventListener("keydown", (e) => {
+    const topModal =
+      isProjectOpen && !isProjectClosing
+        ? projectView
+        : isArticleOpen && !isArticleClosing
+          ? articleView
+          : isArchiveOpen && !isArchiveClosing
+            ? archiveView
+            : null;
+
+    if (!topModal) return;
+
     if (e.key === "Escape") {
-      if (isProjectOpen && !isProjectClosing) {
-        closeProjectDetail();
-      } else if (isArticleOpen && !isArticleClosing) {
-        closeArticleView();
-      } else if (isArchiveOpen && !isArchiveClosing) {
-        closeArchiveView();
-      }
+      if (topModal === projectView) closeProjectDetail();
+      else if (topModal === articleView) closeArticleView();
+      else if (topModal === archiveView) closeArchiveView();
+      return;
     }
+
+    trapFocusInContainer(topModal, e);
   });
 
   // Global delegate for open triggers (Click)
@@ -124,35 +199,9 @@ export function initVerticalViews() {
     }
   });
 
-  // Keyboard accessibility: Enter and Space activate clickable modal trigger cards
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      const activeEl = document.activeElement as HTMLElement | null;
-      if (!activeEl) return;
-      const trigger = activeEl.closest<HTMLElement>(
-        "[data-open-view], [data-open-post], [data-open-project]"
-      );
-      if (trigger && (activeEl === trigger || trigger.contains(activeEl))) {
-        e.preventDefault();
-        trigger.click();
-      }
-    }
-  });
-
-  // Support direct test preview via URL parameter (?view=experience / ?post=... / ?project=...)
-  const urlParams = new URLSearchParams(window.location.search);
-  const testView = urlParams.get("view");
-  if (testView === "experience" || testView === "projects" || testView === "blogs") {
-    openArchiveView(testView, true);
-  }
-  const testPost = urlParams.get("post");
-  if (testPost) {
-    openBlogPost(testPost, true);
-  }
-  const testProject = urlParams.get("project");
-  if (testProject) {
-    openProjectDetail(testProject, true);
-  }
+  // Support clean hash routes (#/projects/id, #/blog/id, #/projects, #/experience, #/blog) & legacy query params
+  syncRouteFromLocation(true);
+  window.addEventListener("hashchange", () => syncRouteFromLocation(false));
 
   // Live reactivity: re-render open vertical overlays whenever CMS mutations occur
   cms.subscribe(() => {
@@ -190,8 +239,13 @@ export function openArchiveView(category: "experience" | "projects" | "blogs", i
 
   if (!archiveView || !titleEl || !countEl || !contentEl || isArchiveClosing) return;
 
-  lastFocusedElement = document.activeElement as HTMLElement | null;
+  if (!isArchiveOpen) {
+    pushFocusReturn(document.activeElement as HTMLElement | null);
+  }
   currentArchiveCategory = category;
+  if (!immediate) {
+    setModalRoute(category === "blogs" ? "/blog" : `/${category}`);
+  }
 
   if (category === "experience") {
     const list = cms.getAllExperience().filter((e) => e.category === "work");
@@ -202,7 +256,7 @@ export function openArchiveView(category: "experience" | "projects" | "blogs", i
       contentEl.innerHTML = `
         <div class="py-20 text-center border border-neutral-800/80 rounded-sm p-8 space-y-3">
           <div class="font-sans text-xs uppercase tracking-widest text-neutral-400 font-medium">Work Experience · In Progress</div>
-          <p class="font-sans text-sm text-neutral-500 font-light max-w-md mx-auto leading-relaxed">
+          <p class="font-sans text-sm text-neutral-400 font-light max-w-md mx-auto leading-relaxed">
             Industrial placements, quantitative research internships, and engineering positions are being updated.
           </p>
         </div>
@@ -214,7 +268,7 @@ export function openArchiveView(category: "experience" | "projects" | "blogs", i
       <article class="border-b border-neutral-800/80 pb-12 last:border-b-0 space-y-4">
         <div class="flex flex-col md:flex-row md:items-baseline justify-between gap-1 text-xs font-sans text-neutral-400">
           <span class="uppercase tracking-widest text-neutral-300 font-medium">${escapeHtml(e.company)} · ${escapeHtml(e.location)}</span>
-          <span class="font-mono text-neutral-500">${escapeHtml(e.period)}</span>
+          <span class="font-mono text-neutral-400">${escapeHtml(e.period)}</span>
         </div>
         <h3 class="font-serif text-2xl md:text-3xl text-white font-normal">${escapeHtml(e.role)}</h3>
         <p class="font-sans text-sm md:text-base text-neutral-300 font-light leading-relaxed">${escapeHtml(e.description)}</p>
@@ -238,7 +292,7 @@ export function openArchiveView(category: "experience" | "projects" | "blogs", i
       contentEl.innerHTML = `
         <div class="py-20 text-center border border-neutral-800/80 rounded-sm p-8 space-y-3">
           <div class="font-sans text-xs uppercase tracking-widest text-neutral-400 font-medium">Selected Projects · Work in Progress</div>
-          <p class="font-sans text-sm text-neutral-500 font-light max-w-md mx-auto leading-relaxed">
+          <p class="font-sans text-sm text-neutral-400 font-light max-w-md mx-auto leading-relaxed">
             Algorithmic models, software repositories, and technical case studies are currently being curated and will be published shortly.
           </p>
         </div>
@@ -250,7 +304,7 @@ export function openArchiveView(category: "experience" | "projects" | "blogs", i
       <article class="border-b border-neutral-800/80 pb-12 last:border-b-0 space-y-5">
         <div class="flex flex-col md:flex-row md:items-baseline justify-between gap-1 text-xs font-sans text-neutral-400">
           <span class="uppercase tracking-widest text-neutral-300 font-medium">0${i + 1} · ${escapeHtml(p.category)}</span>
-          <span class="font-mono text-neutral-500">${escapeHtml(p.year)}</span>
+          <span class="font-mono text-neutral-400">${escapeHtml(p.year)}</span>
         </div>
         <div>
           <h3 class="font-serif text-2xl md:text-3xl text-white font-normal">${escapeHtml(p.title)}</h3>
@@ -281,10 +335,9 @@ export function openArchiveView(category: "experience" | "projects" | "blogs", i
             <span>${p.tags.map(escapeHtml).join(" · ")}</span>
           </div>
           <button
+            type="button"
             data-open-project="${escapeHtml(p.id)}"
             class="to-link-underline font-sans text-xs uppercase tracking-wider text-neutral-300 hover:text-white cursor-pointer py-1 flex items-center gap-1.5 font-medium"
-            role="button"
-            tabindex="0"
             aria-label="View dedicated details for ${escapeHtml(p.title)}"
           >
             <span>View Project →</span>
@@ -304,7 +357,7 @@ export function openArchiveView(category: "experience" | "projects" | "blogs", i
       contentEl.innerHTML = `
         <div class="py-20 text-center border border-neutral-800/80 rounded-sm p-8 space-y-3">
           <div class="font-sans text-xs uppercase tracking-widest text-neutral-400 font-medium">Writings · Coming Soon</div>
-          <p class="font-sans text-sm text-neutral-500 font-light max-w-md mx-auto leading-relaxed">
+          <p class="font-sans text-sm text-neutral-400 font-light max-w-md mx-auto leading-relaxed">
             Still writing...
           </p>
         </div>
@@ -313,24 +366,25 @@ export function openArchiveView(category: "experience" | "projects" | "blogs", i
       contentEl.innerHTML = list
         .map(
           (b) => `
-      <article
-        class="border-b border-neutral-800/80 pb-10 last:border-b-0 cursor-pointer group space-y-2 outline-none focus-visible:ring-1 focus-visible:ring-white"
-        data-open-post="${escapeHtml(b.id)}"
-        role="button"
-        tabindex="0"
-        aria-label="Read working paper: ${escapeHtml(b.title)}"
-      >
-        <div class="flex justify-between items-baseline text-xs font-sans text-neutral-400">
-          <span class="uppercase tracking-widest text-neutral-300 font-medium">${b.tags.map(escapeHtml).join(" · ")}</span>
-          <span class="font-mono text-neutral-500">${escapeHtml(b.date)}</span>
-        </div>
-        <h3 class="font-serif text-2xl md:text-3xl text-white font-normal group-hover:text-neutral-400 transition-colors flex items-center justify-between">
-          <span>${escapeHtml(b.title)}</span>
-          <span class="text-xs font-sans text-neutral-400 opacity-0 group-hover:opacity-100 transition-opacity">Read Essay →</span>
-        </h3>
-        <p class="font-sans text-sm md:text-base text-neutral-300 font-light leading-relaxed">
-          ${escapeHtml(b.excerpt)}
-        </p>
+      <article class="border-b border-neutral-800/80 pb-10 last:border-b-0">
+        <button
+          type="button"
+          class="w-full text-left cursor-pointer group space-y-2 bg-transparent"
+          data-open-post="${escapeHtml(b.id)}"
+          aria-label="Read working paper: ${escapeHtml(b.title)}"
+        >
+          <div class="flex justify-between items-baseline text-xs font-sans text-neutral-400">
+            <span class="uppercase tracking-widest text-neutral-300 font-medium">${b.tags.map(escapeHtml).join(" · ")}</span>
+            <span class="font-mono text-neutral-400">${escapeHtml(b.date)}</span>
+          </div>
+          <h3 class="font-serif text-2xl md:text-3xl text-white font-normal group-hover:text-neutral-300 transition-colors flex items-center justify-between">
+            <span>${escapeHtml(b.title)}</span>
+            <span class="text-xs font-sans text-neutral-400 opacity-0 group-hover:opacity-100 transition-opacity" aria-hidden="true">Read Essay →</span>
+          </h3>
+          <p class="font-sans text-sm md:text-base text-neutral-300 font-light leading-relaxed">
+            ${escapeHtml(b.excerpt)}
+          </p>
+        </button>
       </article>
     `
         )
@@ -340,11 +394,12 @@ export function openArchiveView(category: "experience" | "projects" | "blogs", i
 
   isArchiveOpen = true;
   lockScroll(true);
+  updateBackgroundModalState();
 
   archiveView.style.display = "block";
   archiveView.setAttribute("aria-hidden", "false");
   archiveView.scrollTop = 0;
-  archiveView.focus();
+  archiveView.focus({ preventScroll: true });
 
   if (immediate) {
     gsap.set(archiveView, { yPercent: 0 });
@@ -368,7 +423,7 @@ export function closeArchiveView() {
   if (!archiveView || !isArchiveOpen || isArchiveClosing) return;
 
   isArchiveClosing = true;
-  clearModalQueryParams();
+  clearModalRoute();
 
   gsap.killTweensOf(archiveView);
   gsap.to(archiveView, {
@@ -381,10 +436,8 @@ export function closeArchiveView() {
       isArchiveOpen = false;
       isArchiveClosing = false;
       currentArchiveCategory = null;
-      if (!isArticleOpen && !isProjectOpen) {
-        lockScroll(false);
-      }
-      lastFocusedElement?.focus();
+      updateBackgroundModalState();
+      popFocusReturn();
     },
   });
 }
@@ -406,8 +459,13 @@ export function openBlogPost(blogId: string, immediate = false) {
   const blog = cms.getAllBlogs().find((b) => b.id === blogId);
   if (!blog) return;
 
-  lastFocusedElement = document.activeElement as HTMLElement | null;
+  if (!isArticleOpen) {
+    pushFocusReturn(document.activeElement as HTMLElement | null);
+  }
   currentBlogPostId = blogId;
+  if (!immediate) {
+    setModalRoute(`/blog/${encodeURIComponent(blogId)}`);
+  }
 
   if (postCategory) postCategory.textContent = blog.tags.slice(0, 2).join(" · ") || "Research Note";
   if (postMeta) postMeta.textContent = blog.date;
@@ -427,11 +485,12 @@ export function openBlogPost(blogId: string, immediate = false) {
 
   isArticleOpen = true;
   lockScroll(true);
+  updateBackgroundModalState();
 
   articleView.style.display = "block";
   articleView.setAttribute("aria-hidden", "false");
   articleView.scrollTop = 0;
-  articleView.focus();
+  articleView.focus({ preventScroll: true });
 
   if (immediate) {
     gsap.set(articleView, { yPercent: 0 });
@@ -455,7 +514,11 @@ export function closeArticleView() {
   if (!articleView || !isArticleOpen || isArticleClosing) return;
 
   isArticleClosing = true;
-  clearModalQueryParams();
+  if (isArchiveOpen && currentArchiveCategory) {
+    setModalRoute(currentArchiveCategory === "blogs" ? "/blog" : `/${currentArchiveCategory}`);
+  } else {
+    clearModalRoute();
+  }
 
   gsap.killTweensOf(articleView);
   gsap.to(articleView, {
@@ -468,10 +531,8 @@ export function closeArticleView() {
       isArticleOpen = false;
       isArticleClosing = false;
       currentBlogPostId = null;
-      if (!isArchiveOpen && !isProjectOpen) {
-        lockScroll(false);
-      }
-      lastFocusedElement?.focus();
+      updateBackgroundModalState();
+      popFocusReturn();
     },
   });
 }
@@ -498,8 +559,13 @@ export function openProjectDetail(projectId: string, immediate = false) {
   const project = cms.getAllProjects().find((p) => p.id === projectId);
   if (!project) return;
 
-  lastFocusedElement = document.activeElement as HTMLElement | null;
+  if (!isProjectOpen) {
+    pushFocusReturn(document.activeElement as HTMLElement | null);
+  }
   currentProjectId = projectId;
+  if (!immediate) {
+    setModalRoute(`/projects/${encodeURIComponent(projectId)}`);
+  }
 
   if (categoryEl) categoryEl.textContent = project.category || "Computational Project";
   if (metaEl) metaEl.textContent = `${project.year} · Project Details`;
@@ -544,11 +610,12 @@ export function openProjectDetail(projectId: string, immediate = false) {
 
   isProjectOpen = true;
   lockScroll(true);
+  updateBackgroundModalState();
 
   projectView.style.display = "block";
   projectView.setAttribute("aria-hidden", "false");
   projectView.scrollTop = 0;
-  projectView.focus();
+  projectView.focus({ preventScroll: true });
 
   if (immediate) {
     gsap.set(projectView, { yPercent: 0 });
@@ -572,7 +639,11 @@ export function closeProjectDetail() {
   if (!projectView || !isProjectOpen || isProjectClosing) return;
 
   isProjectClosing = true;
-  clearModalQueryParams();
+  if (isArchiveOpen && currentArchiveCategory) {
+    setModalRoute(currentArchiveCategory === "blogs" ? "/blog" : `/${currentArchiveCategory}`);
+  } else {
+    clearModalRoute();
+  }
 
   gsap.killTweensOf(projectView);
   gsap.to(projectView, {
@@ -585,10 +656,8 @@ export function closeProjectDetail() {
       isProjectOpen = false;
       isProjectClosing = false;
       currentProjectId = null;
-      if (!isArchiveOpen && !isArticleOpen) {
-        lockScroll(false);
-      }
-      lastFocusedElement?.focus();
+      updateBackgroundModalState();
+      popFocusReturn();
     },
   });
 }

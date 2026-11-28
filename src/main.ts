@@ -11,6 +11,11 @@ import { initCustomCursor } from "./lib/customCursor";
 import { initPanelAnimations } from "./lib/panelAnimations";
 
 function initApp() {
+  if ("scrollRestoration" in history) {
+    history.scrollRestoration = "manual";
+  }
+  window.scrollTo(0, 0);
+
   // 1. Initialize Lenis Smooth Virtual Scrolling
   initSmoothScroll(false);
 

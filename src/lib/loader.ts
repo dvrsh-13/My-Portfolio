@@ -15,13 +15,22 @@ export function initFolioLoader(onComplete?: () => void) {
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // Immediate bypass if testing with ?noload, deep-linking with ?panel= or ?project=, or reduced motion
+  let alreadySeenInSession = false;
+  try {
+    alreadySeenInSession = sessionStorage.getItem("folio_loader_seen") === "1";
+  } catch {
+    // ignore storage errors
+  }
+
+  // Immediate bypass if testing with ?noload, deep-linking, repeat visit in session, or reduced motion
   if (
     window.location.search.includes("noload") ||
     window.location.search.includes("panel=") ||
     window.location.search.includes("project=") ||
     window.location.search.includes("post=") ||
     window.location.search.includes("view=") ||
+    window.location.hash.startsWith("#/") ||
+    alreadySeenInSession ||
     prefersReducedMotion
   ) {
     loader.style.display = "none";
@@ -30,32 +39,38 @@ export function initFolioLoader(onComplete?: () => void) {
     return;
   }
 
+  try {
+    sessionStorage.setItem("folio_loader_seen", "1");
+  } catch {
+    // ignore storage errors
+  }
+
   // Lock scrolling during intro sequence
   lockScroll(true);
 
   // Initial states for smooth entrance reveal
   gsap.set("[data-intro-header]", { opacity: 0, x: -24 });
-  gsap.set(".hero-headline", { opacity: 0, y: 36, filter: "blur(8px)" });
-  gsap.set(".hero-sub", { opacity: 0, y: 20 });
+  gsap.set(".hero-headline", { opacity: 0, y: 28, filter: "blur(8px)" });
+  gsap.set(".hero-sub", { opacity: 0, y: 18 });
   gsap.set(".hero-meta-top", { opacity: 0, y: -12 });
   gsap.set(".hero-meta-bottom", { opacity: 0, y: 12 });
 
-  // 1. Animate loader hairline progress bar across 1.4 seconds
+  // 1. Animate loader hairline progress bar quickly across 0.65 seconds
   if (bar) {
     gsap.fromTo(
       bar,
       { width: "0%" },
       {
         width: "100%",
-        duration: 1.4,
+        duration: 0.65,
         ease: "power2.inOut",
       }
     );
   }
 
-  // 2. Fluid, impactful, and minimalist reveal transition at 1.75 - 1.8 seconds
+  // 2. Fluid, fast reveal transition starting at 0.75 seconds
   const exitTimeline = gsap.timeline({
-    delay: 1.7,
+    delay: 0.75,
     onStart: () => {
       // Release scroll lock and prevent loader from blocking user clicks as soon as fade begins
       lockScroll(false);
@@ -75,7 +90,7 @@ export function initFolioLoader(onComplete?: () => void) {
       {
         y: -16,
         opacity: 0,
-        duration: 0.5,
+        duration: 0.35,
         ease: "power2.inOut",
       },
       0
@@ -87,10 +102,10 @@ export function initFolioLoader(onComplete?: () => void) {
     loader,
     {
       opacity: 0,
-      duration: 0.7,
+      duration: 0.45,
       ease: "power2.inOut",
     },
-    0.2
+    0.1
   );
 
   // Orchestrated main page entrance
@@ -99,10 +114,10 @@ export function initFolioLoader(onComplete?: () => void) {
     {
       opacity: 1,
       x: 0,
-      duration: 1.1,
+      duration: 0.85,
       ease: "power3.out",
     },
-    0.35
+    0.2
   );
 
   exitTimeline.to(
@@ -111,10 +126,11 @@ export function initFolioLoader(onComplete?: () => void) {
       opacity: 1,
       y: 0,
       filter: "blur(0px)",
-      duration: 1.4,
+      clearProps: "filter",
+      duration: 0.95,
       ease: "power3.out",
     },
-    0.3
+    0.15
   );
 
   exitTimeline.to(

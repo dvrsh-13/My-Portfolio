@@ -4,22 +4,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <base href="/" />
   <title>404 ─ Page Not Found ─ Devarsh Vinod</title>
   <meta name="description" content="The requested page could not be found." />
   <meta name="robots" content="noindex, follow" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <link rel="icon" href="/favicon.ico" />
   <link rel="icon" type="image/png" href="/DV.png" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-
-  <script>
-    (function () {
-      var path = window.location.pathname;
-      var baseHref = path.indexOf("/My-Portfolio/") !== -1 ? "/My-Portfolio/" : "/";
-      var b = document.createElement("base");
-      b.href = baseHref;
-      document.head.insertBefore(b, document.head.firstChild);
-    })();
-  </script>
 
   <!-- Typographic Stack -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -61,9 +53,9 @@
   </main>
 
   <!-- Footer -->
-  <footer class="border-t border-neutral-800 pt-6 flex justify-between items-center text-xs text-neutral-500 font-sans">
+  <footer class="border-t border-neutral-800 pt-6 flex justify-between items-center text-xs text-neutral-400 font-sans">
     <span>Devarsh Vinod</span>
-    <span class="font-mono text-neutral-600">DVRSH.COM</span>
+    <span class="font-mono text-neutral-400">DVRSH.COM</span>
   </footer>
 </body>
 

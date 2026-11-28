@@ -1,5 +1,6 @@
 import { lockScroll } from "./smoothScroll";
 import { scrollToSection } from "./horizontalTrack";
+import { setBackgroundInert, trapFocusInContainer } from "./utils";
 
 export function initNavigationMenu() {
   const menuContainer = document.querySelector<HTMLElement>("#fullscreen-menu");
@@ -13,6 +14,7 @@ export function initNavigationMenu() {
   if (!menuContainer || !menuToggle) return;
 
   let isOpen = false;
+  let lastFocusedBeforeMenu: HTMLElement | null = null;
 
   const setIconState = (open: boolean) => {
     menuToggle.setAttribute("aria-expanded", open ? "true" : "false");
@@ -30,21 +32,30 @@ export function initNavigationMenu() {
   };
 
   const openMenu = () => {
+    lastFocusedBeforeMenu = document.activeElement as HTMLElement | null;
     isOpen = true;
     menuContainer.classList.remove("pointer-events-none", "opacity-0");
     menuContainer.classList.add("pointer-events-auto", "opacity-100");
     menuContainer.setAttribute("aria-hidden", "false");
+    setBackgroundInert(true, false);
     lockScroll(true);
     setIconState(true);
+    (menuCloseBtn || menuContainer).focus({ preventScroll: true });
   };
 
-  const closeMenu = () => {
+  const closeMenu = (restoreFocus = true) => {
+    if (!isOpen) return;
     isOpen = false;
     menuContainer.classList.remove("pointer-events-auto", "opacity-100");
     menuContainer.classList.add("pointer-events-none", "opacity-0");
     menuContainer.setAttribute("aria-hidden", "true");
+    setBackgroundInert(false, false);
     lockScroll(false);
     setIconState(false);
+    if (restoreFocus) {
+      (lastFocusedBeforeMenu || menuToggle).focus({ preventScroll: true });
+    }
+    lastFocusedBeforeMenu = null;
   };
 
   const toggleMenu = () => {
@@ -65,11 +76,14 @@ export function initNavigationMenu() {
     closeMenu();
   });
 
-  // ESC key dismisses menu
+  // ESC dismisses menu and Tab stays trapped inside the menu & toggle
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && isOpen) {
+    if (!isOpen) return;
+    if (e.key === "Escape") {
       closeMenu();
+      return;
     }
+    trapFocusInContainer(menuContainer, e, [menuToggle]);
   });
 
   // Clicking backdrop outside content closes menu
@@ -87,10 +101,10 @@ export function initNavigationMenu() {
 
       if (href.startsWith("#")) {
         e.preventDefault();
-        closeMenu();
+        closeMenu(false);
         const targetId = href.slice(1);
         setTimeout(() => {
-          scrollToSection(targetId, { duration: 1.2 });
+          scrollToSection(targetId, { duration: 0.9 });
           const targetEl = document.getElementById(targetId);
           if (targetEl) {
             if (!targetEl.hasAttribute("tabindex")) {
@@ -131,7 +145,7 @@ export function initNavigationMenu() {
     setTimeout(() => {
       scrollToSection(targetSection, { immediate: true });
     }, 150);
-  } else if (window.location.hash) {
+  } else if (window.location.hash && !window.location.hash.startsWith("#/")) {
     const initialHash = window.location.hash.slice(1);
     window.scrollTo(0, 0);
     setTimeout(() => {

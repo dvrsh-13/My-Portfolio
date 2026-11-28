@@ -1,16 +1,47 @@
 import { cms } from "./lib/cmsStore";
 import type { ProjectItem, ExperienceItem, BlogItem, EducationItem } from "./data/portfolioData";
-import { escapeHtml } from "./lib/utils";
+import { escapeHtml, sanitizeEmail, sanitizeHttpUrl } from "./lib/utils";
 
 type CurrentEditType = "project" | "experience" | "competition" | "blog" | "education";
 let activeEditType: CurrentEditType = "project";
 let activeEditId: string | null = null;
+let inMemoryGhToken = "";
 
 const CMS_AUTH_HASH = (import.meta.env.VITE_CMS_AUTH_HASH as string) || "";
 const CMS_PASS_HASH = (import.meta.env.VITE_CMS_PASS_HASH as string) || "";
 const CMS_SESSION_KEY = "folio_cms_session_token";
 const CMS_LOCKOUT_KEY = "folio_cms_lockout_until";
 const CMS_ATTEMPTS_KEY = "folio_cms_failed_attempts";
+const GITHUB_REPO_REGEX = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/;
+
+function buildGitHubAuthHeader(token: string): string {
+  return token.startsWith("ghp_") ? `token ${token}` : `Bearer ${token}`;
+}
+
+function isValidBranchName(branch: string): boolean {
+  return Boolean(
+    branch &&
+      !/\s/.test(branch) &&
+      !branch.includes("..") &&
+      /^[A-Za-z0-9._/-]+$/.test(branch)
+  );
+}
+
+function createSessionToken(): string {
+  const randomId =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  return `auth_${randomId}`;
+}
+
+function clearLegacyStoredToken() {
+  try {
+    sessionStorage.removeItem("folio_gh_token");
+  } catch {
+    // ignore
+  }
+}
 
 function getLockoutUntil(): number {
   try {
@@ -69,6 +100,7 @@ async function syncToDiskIfDev() {
 }
 
 function init() {
+  clearLegacyStoredToken();
   setupAuthGate();
 }
 
@@ -83,6 +115,8 @@ function setupAuthGate() {
   const logoutBtn = document.getElementById("cms-logout-btn");
 
   logoutBtn?.addEventListener("click", () => {
+    inMemoryGhToken = "";
+    clearLegacyStoredToken();
     sessionStorage.removeItem(CMS_SESSION_KEY);
     window.location.reload();
   });
@@ -152,7 +186,7 @@ function setupAuthGate() {
         try {
           const ghRes = await fetch("https://api.github.com/user", {
             headers: {
-              Authorization: `token ${candidateToken}`,
+              Authorization: buildGitHubAuthHeader(candidateToken),
               Accept: "application/vnd.github.v3+json",
             },
           });
@@ -173,8 +207,9 @@ function setupAuthGate() {
               return;
             }
 
-            sessionStorage.setItem("folio_gh_token", candidateToken);
-            sessionStorage.setItem(CMS_SESSION_KEY, `auth_gh_${ghUser.login}_${Date.now()}`);
+            inMemoryGhToken = candidateToken;
+            clearLegacyStoredToken();
+            sessionStorage.setItem(CMS_SESSION_KEY, createSessionToken());
             setFailedAttempts(0);
             setLockoutUntil(0);
             if (errorBox) errorBox.classList.add("hidden");
@@ -209,7 +244,7 @@ function setupAuthGate() {
       const isUserValid = Boolean(normalizedUser && normalizedUser.length > 0);
 
       if (isPasswordValid && isUserValid) {
-        sessionStorage.setItem(CMS_SESSION_KEY, `auth_${Date.now()}`);
+        sessionStorage.setItem(CMS_SESSION_KEY, createSessionToken());
         setFailedAttempts(0);
         setLockoutUntil(0);
         if (errorBox) errorBox.classList.add("hidden");
@@ -220,7 +255,10 @@ function setupAuthGate() {
         renderAll();
         setupEventListeners();
         setupStickyHeaderCollapse();
-        cms.subscribe(() => renderAll());
+        cms.subscribe(() => {
+          renderAll();
+          syncToDiskIfDev();
+        });
       } else {
         const attempts = getFailedAttempts() + 1;
         if (attempts >= 5) {
@@ -1294,13 +1332,18 @@ function setupEventListeners() {
     const featuredExperienceLimit = Math.max(1, Math.min(10, parseInt(expLimitInput?.value || "3", 10) || 3));
     const featuredBlogsLimit = Math.max(1, Math.min(10, parseInt(blogLimitInput?.value || "3", 10) || 3));
 
+    const currentSettings = cms.getSettings();
+    const safeEmail = email !== undefined ? sanitizeEmail(email, currentSettings.email) : undefined;
+    const safeGithub = github !== undefined ? sanitizeHttpUrl(github, currentSettings.github) : undefined;
+    const safeLinkedin = linkedin !== undefined ? sanitizeHttpUrl(linkedin, currentSettings.linkedin) : undefined;
+
     cms.updateSettings({
       ...(name !== undefined ? { name } : {}),
       ...(title !== undefined ? { title } : {}),
-      ...(email !== undefined ? { email } : {}),
+      ...(safeEmail !== undefined ? { email: safeEmail } : {}),
       ...(location !== undefined ? { location } : {}),
-      ...(github !== undefined ? { github } : {}),
-      ...(linkedin !== undefined ? { linkedin } : {}),
+      ...(safeGithub !== undefined ? { github: safeGithub } : {}),
+      ...(safeLinkedin !== undefined ? { linkedin: safeLinkedin } : {}),
       ...(bio !== undefined ? { bio } : {}),
       featuredProjectsLimit,
       featuredExperienceLimit,
@@ -1363,21 +1406,27 @@ function setupEventListeners() {
   const ghTokenInput = document.getElementById("gh-sync-token") as HTMLInputElement;
   const ghStatus = document.getElementById("gh-sync-status");
 
-  const savedToken = sessionStorage.getItem("folio_gh_token");
-  if (savedToken && ghTokenInput) ghTokenInput.value = savedToken;
+  if (inMemoryGhToken && ghTokenInput) ghTokenInput.value = inMemoryGhToken;
   const savedRepo = localStorage.getItem("folio_gh_repo");
-  if (savedRepo && ghRepoInput) ghRepoInput.value = savedRepo;
+  if (savedRepo && GITHUB_REPO_REGEX.test(savedRepo) && ghRepoInput) ghRepoInput.value = savedRepo;
 
   const handlePublishToGitHub = async () => {
     // 1. Flush any pending input edits from Settings/Profile tabs into CMSStore
     handleSaveAllSettings(false);
 
-    let token =
-      ghTokenInput?.value.trim() ||
-      sessionStorage.getItem("folio_gh_token") ||
-      "";
+    let token = ghTokenInput?.value.trim() || inMemoryGhToken || "";
     const repo = ghRepoInput?.value.trim() || "dvrsh-13/My-Portfolio";
     const branch = ghBranchInput?.value.trim() || "Main";
+
+    if (!GITHUB_REPO_REGEX.test(repo)) {
+      showToast("✕ Invalid GitHub repository format (expected owner/repo)", true);
+      return;
+    }
+
+    if (!isValidBranchName(branch)) {
+      showToast("✕ Invalid target branch name", true);
+      return;
+    }
 
     if (!token) {
       const entered = window.prompt(
@@ -1388,11 +1437,11 @@ function setupEventListeners() {
         return;
       }
       token = entered.trim();
-      sessionStorage.setItem("folio_gh_token", token);
       if (ghTokenInput) ghTokenInput.value = token;
     }
 
-    sessionStorage.setItem("folio_gh_token", token);
+    inMemoryGhToken = token;
+    clearLegacyStoredToken();
     localStorage.setItem("folio_gh_repo", repo);
 
     // In-flight guard: disable publish buttons and set loading text
@@ -1414,11 +1463,11 @@ function setupEventListeners() {
     showToast("Publishing updates directly to GitHub repository...");
 
     // Compatible auth header: works with classic (ghp_) and fine-grained (github_pat_) tokens
-    const authHeader = token.startsWith("ghp_") ? `token ${token}` : `Bearer ${token}`;
+    const authHeader = buildGitHubAuthHeader(token);
 
     try {
       const filePath = "src/data/portfolioData.ts";
-      const apiUrl = `https://api.github.com/repos/${repo}/contents/${filePath}?ref=${branch}`;
+      const apiUrl = `https://api.github.com/repos/${repo}/contents/${filePath}?ref=${encodeURIComponent(branch)}`;
 
       // 1. Fetch existing file SHA
       const getRes = await fetch(apiUrl, {

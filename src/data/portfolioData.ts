@@ -164,7 +164,7 @@ export const INITIAL_EXPERIENCE: ExperienceItem[] = [
     "location": "International / Remote",
     "period": "2026",
     "category": "competition",
-    "description": "Trained an XGBoost model on UK behavioural datasets and used Monte Carlo simulations to predict yearly gambling profit & loss based on demographics.",
+    "description": "Mathematical modelling and Monte Carlo risk analysis of UK gambling demographics.",
     "bulletPoints": [
       "Trained an XGBoost model on UK behavioural datasets and used Monte Carlo simulations to predict yearly gambling profit & loss based on demographics.",
       "Produced technical paper under strict 14-hour deadline through effective collaboration and teamwork."

@@ -1,6 +1,6 @@
 import { cms } from "./cmsStore";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { escapeHtml } from "./utils";
+import { escapeHtml, sanitizeEmail, sanitizeHttpUrl } from "./utils";
 
 export function renderDynamicContent(): () => void {
   renderProfileAndSettings();
@@ -26,14 +26,21 @@ export function renderDynamicContent(): () => void {
 
 function renderProfileAndSettings() {
   const settings = cms.getSettings();
+  const safeName = settings.name?.trim() || "Devarsh Vinod";
+  const safeEmail = sanitizeEmail(settings.email, "devarsh.vinod@outlook.com");
+  const safeGithub = sanitizeHttpUrl(settings.github, "https://github.com/dvrsh-13");
+  const safeLinkedin = sanitizeHttpUrl(
+    settings.linkedin,
+    "https://www.linkedin.com/in/devarsh-vinod/"
+  );
 
   // Update Page Title
   if (typeof document !== "undefined") {
-    document.title = "Devarsh Vinod";
+    document.title = safeName;
   }
 
   // Monogram Initials
-  const initials = settings.name
+  const initials = safeName
     .split(" ")
     .filter(Boolean)
     .map((part) => part[0])
@@ -47,7 +54,7 @@ function renderProfileAndSettings() {
 
   // Name
   document.querySelectorAll<HTMLElement>("[data-setting-name]").forEach((el) => {
-    el.textContent = settings.name;
+    el.textContent = safeName;
   });
 
   // Title / Subtitle
@@ -72,18 +79,18 @@ function renderProfileAndSettings() {
 
   // Email
   document.querySelectorAll<HTMLAnchorElement>("[data-setting-email]").forEach((el) => {
-    el.href = `mailto:${encodeURIComponent(settings.email)}`;
-    el.textContent = settings.email;
+    el.href = `mailto:${encodeURIComponent(safeEmail)}`;
+    el.textContent = safeEmail;
   });
 
   // GitHub
   document.querySelectorAll<HTMLAnchorElement>("[data-setting-github]").forEach((el) => {
-    el.href = settings.github;
+    el.href = safeGithub;
   });
 
   // LinkedIn
   document.querySelectorAll<HTMLAnchorElement>("[data-setting-linkedin]").forEach((el) => {
-    el.href = settings.linkedin;
+    el.href = safeLinkedin;
   });
 }
 
@@ -99,10 +106,10 @@ function renderEducationList() {
     container.innerHTML = `
       <div class="py-6 border-b border-neutral-800 space-y-1">
         <div class="flex items-center gap-2 text-xs text-neutral-400 font-sans">
-          <span class="w-1.5 h-1.5 rounded-full bg-neutral-600 animate-pulse"></span>
+          <span class="w-1.5 h-1.5 rounded-full bg-neutral-500 animate-pulse"></span>
           <span class="text-neutral-300 font-medium">Academic Records · In Progress</span>
         </div>
-        <p class="font-sans text-xs text-neutral-500 font-light leading-relaxed pl-3.5">
+        <p class="font-sans text-xs text-neutral-400 font-light leading-relaxed pl-3.5">
           Academic pedigree and course credentials are currently being updated.
         </p>
       </div>
@@ -114,11 +121,11 @@ function renderEducationList() {
     .map(
       (item) => `
     <div class="border-b border-neutral-800 pb-4 last:border-b-0 space-y-1">
-      <div class="flex justify-between items-baseline">
+      <div class="flex justify-between items-baseline gap-4">
         <h3 class="font-serif text-xl md:text-2xl font-normal text-white">
           ${escapeHtml(item.institution)} · <span class="font-sans text-sm md:text-base text-neutral-300 font-light">${escapeHtml(item.program)}</span>
         </h3>
-        <span class="font-mono text-xs text-neutral-500">${escapeHtml(item.period)}</span>
+        <span class="font-mono text-xs text-neutral-400 shrink-0">${escapeHtml(item.period)}</span>
       </div>
       <div class="flex items-center gap-2 mt-1 text-xs md:text-sm text-neutral-300 font-light">
         <span class="text-white font-medium">${escapeHtml(item.grades)}</span>
@@ -153,10 +160,10 @@ function renderCompetitionsList() {
         (c) => `
       <div class="space-y-1">
         <div class="flex justify-between items-baseline gap-4 text-xs text-neutral-400 font-sans">
-          <span class="text-neutral-300 font-medium">${escapeHtml(c.company || c.role)}</span>
-          <span class="font-mono text-neutral-500 shrink-0 text-right">${escapeHtml(c.period)}</span>
+          <span class="text-neutral-200 font-medium">${escapeHtml(c.company || c.role)}</span>
+          <span class="font-mono text-neutral-400 shrink-0 text-right">${escapeHtml(c.period)}</span>
         </div>
-        <p class="font-sans text-xs text-neutral-400 font-light leading-relaxed">
+        <p class="font-sans text-xs text-neutral-300 font-light leading-relaxed">
           <span class="text-white font-medium">${escapeHtml(c.role)}.</span> ${escapeHtml(c.bulletPoints?.[0] || c.description)}
         </p>
       </div>
@@ -167,10 +174,10 @@ function renderCompetitionsList() {
     container.innerHTML = `
       <div class="space-y-1 py-1">
         <div class="flex items-center gap-2 text-xs text-neutral-400 font-sans">
-          <span class="w-1.5 h-1.5 rounded-full bg-neutral-600 animate-pulse"></span>
+          <span class="w-1.5 h-1.5 rounded-full bg-neutral-500 animate-pulse"></span>
           <span class="text-neutral-300 font-medium">Competitions &amp; Olympiads · In Progress</span>
         </div>
-        <p class="font-sans text-xs text-neutral-500 font-light leading-relaxed pl-3.5">
+        <p class="font-sans text-xs text-neutral-400 font-light leading-relaxed pl-3.5">
           Academic competitions and algorithmic challenges are currently being updated.
         </p>
       </div>
@@ -194,10 +201,10 @@ function renderProjectsList() {
     container.innerHTML = `
       <div class="py-12 border-b border-neutral-800 space-y-2">
         <div class="flex items-center gap-3 text-neutral-400 font-sans text-xs uppercase tracking-widest font-medium">
-          <span class="w-1.5 h-1.5 rounded-full bg-neutral-600 animate-pulse"></span>
+          <span class="w-1.5 h-1.5 rounded-full bg-neutral-500 animate-pulse"></span>
           <span>Selected Projects · Work in Progress</span>
         </div>
-        <p class="font-sans text-xs md:text-sm text-neutral-500 font-light pl-4 leading-relaxed max-w-xl">
+        <p class="font-sans text-xs md:text-sm text-neutral-400 font-light pl-4 leading-relaxed max-w-xl">
           Quantitative pipelines, algorithmic simulations, and software architectures are currently being compiled and will be published shortly.
         </p>
       </div>
@@ -205,14 +212,14 @@ function renderProjectsList() {
     const portalContainer = document.querySelector<HTMLElement>("[data-project-portals]");
     if (portalContainer) {
       portalContainer.innerHTML = `
-        <div class="absolute inset-6 flex flex-col justify-between text-neutral-500">
-          <div class="border-b border-neutral-800 pb-2 text-xs font-sans text-neutral-500 uppercase tracking-widest">
+        <div class="absolute inset-6 flex flex-col justify-between text-neutral-400">
+          <div class="border-b border-neutral-800 pb-2 text-xs font-sans text-neutral-400 uppercase tracking-widest">
             <span>Portfolio Dossier</span>
           </div>
-          <div class="my-auto space-y-2 text-xs font-sans text-neutral-400 font-light">
+          <div class="my-auto space-y-2 text-xs font-sans text-neutral-300 font-light">
             <p>New computational projects and systems are undergoing development.</p>
           </div>
-          <div class="font-mono text-[10px] text-neutral-600">STATUS // WORK IN PROGRESS</div>
+          <div class="font-mono text-[10px] text-neutral-400">STATUS // WORK IN PROGRESS</div>
         </div>
       `;
     }
@@ -222,26 +229,25 @@ function renderProjectsList() {
   container.innerHTML = featured
     .map(
       (p, i) => `
-    <div
-      class="work-item border-b border-neutral-800 py-4 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-white"
+    <button
+      type="button"
+      class="work-item w-full text-left border-b border-neutral-800 py-4 cursor-pointer bg-transparent"
       data-project-item
       data-project-index="${i}"
       data-open-project="${escapeHtml(p.id)}"
-      role="button"
-      tabindex="0"
       aria-label="View project details: ${escapeHtml(p.title)}"
     >
       <div class="flex justify-between items-center">
         <div class="flex items-baseline gap-4">
-          <span class="font-mono text-xs text-neutral-500">0${i + 1}</span>
+          <span class="font-mono text-xs text-neutral-400">0${i + 1}</span>
           <h3 class="font-serif text-2xl md:text-[calc(2.8_*_var(--scale))] font-normal text-white">${escapeHtml(p.title)}</h3>
         </div>
-        <span class="work-item-arrow text-base text-neutral-400 font-sans">↗</span>
+        <span class="work-item-arrow text-base text-neutral-300 font-sans" aria-hidden="true">↗</span>
       </div>
       <p class="font-sans text-xs text-neutral-400 mt-1 pl-8 font-light">
         ${escapeHtml(p.subtitle)} · ${p.tags.slice(0, 3).map((t) => escapeHtml(t)).join(" · ")}
       </p>
-    </div>
+    </button>
   `
     )
     .join("");
@@ -255,18 +261,18 @@ function renderProjectsList() {
       <div data-project-image="${i}" class="absolute inset-6 opacity-0 transition-opacity duration-300 flex flex-col justify-between pointer-events-none">
         <div class="flex justify-between text-neutral-400 border-b border-neutral-800 pb-2 text-xs font-sans">
           <span class="text-white font-medium">0${i + 1} · ${escapeHtml(p.title)}</span>
-          <span class="font-mono text-neutral-500">${escapeHtml(p.year)}</span>
+          <span class="font-mono text-neutral-400">${escapeHtml(p.year)}</span>
         </div>
         <div class="my-auto space-y-3 font-sans text-xs text-neutral-300">
           <p class="leading-relaxed font-light">${escapeHtml(p.description)}</p>
           ${p.metrics && p.metrics.length
-            ? `<div class="border-l border-neutral-700 pl-3 py-0.5 text-xs text-neutral-400 font-light">
+            ? `<div class="border-l border-neutral-700 pl-3 py-0.5 text-xs text-neutral-300 font-light">
                   ${escapeHtml(p.metrics[0])}
                 </div>`
             : ""
           }
         </div>
-        <div class="text-[11px] font-sans text-neutral-500 border-t border-neutral-800 pt-2">
+        <div class="text-[11px] font-sans text-neutral-400 border-t border-neutral-800 pt-2">
           ${p.tags.map((t) => escapeHtml(t)).join(" · ")}
         </div>
       </div>
@@ -294,11 +300,11 @@ function renderExperienceList() {
   if (featured.length === 0) {
     container.innerHTML = `
       <div class="py-12 border-b border-neutral-200 space-y-2">
-        <div class="flex items-center gap-3 text-neutral-500 font-sans text-xs uppercase tracking-widest font-medium">
-          <span class="w-1.5 h-1.5 rounded-full bg-neutral-400 animate-pulse"></span>
+        <div class="flex items-center gap-3 text-neutral-600 font-sans text-xs uppercase tracking-widest font-medium">
+          <span class="w-1.5 h-1.5 rounded-full bg-neutral-500 animate-pulse"></span>
           <span>Work Experience · In Progress</span>
         </div>
-        <p class="font-sans text-xs md:text-sm text-neutral-600 font-light pl-4 leading-relaxed max-w-xl">
+        <p class="font-sans text-xs md:text-sm text-neutral-700 font-light pl-4 leading-relaxed max-w-xl">
           Industrial placements, quantitative research internships, and software engineering engagements are being compiled.
         </p>
       </div>
@@ -310,17 +316,17 @@ function renderExperienceList() {
     .map(
       (e) => `
     <div class="border-b border-neutral-200 pb-5 last:border-b-0 space-y-1.5">
-      <div class="flex justify-between items-baseline">
+      <div class="flex justify-between items-baseline gap-4">
         <h3 class="font-serif text-xl md:text-[calc(2.2_*_var(--scale))] font-normal text-neutral-900">
-          ${escapeHtml(e.company)} · <span class="font-sans text-sm md:text-base text-neutral-600 font-light">${escapeHtml(e.role)}</span>
+          ${escapeHtml(e.company)} · <span class="font-sans text-sm md:text-base text-neutral-700 font-light">${escapeHtml(e.role)}</span>
         </h3>
-        <span class="font-mono text-xs text-neutral-500">${escapeHtml(e.period)}</span>
+        <span class="font-mono text-xs text-neutral-600 shrink-0">${escapeHtml(e.period)}</span>
       </div>
-      <p class="font-sans text-xs md:text-sm text-neutral-600 leading-relaxed font-light">
+      <p class="font-sans text-xs md:text-sm text-neutral-700 leading-relaxed font-light">
         ${escapeHtml(e.bulletPoints?.[0] || e.description)}
       </p>
       ${e.bulletPoints?.[1]
-          ? `<p class="font-sans text-xs text-neutral-500 leading-relaxed font-light">
+          ? `<p class="font-sans text-xs text-neutral-600 leading-relaxed font-light">
               • ${escapeHtml(e.bulletPoints[1])}
             </p>`
           : ""
@@ -346,11 +352,11 @@ function renderBlogsList() {
   if (featured.length === 0) {
     container.innerHTML = `
       <div class="py-12 border-b border-neutral-200 space-y-2">
-        <div class="flex items-center gap-3 text-neutral-500 font-sans text-xs uppercase tracking-widest font-medium">
-          <span class="w-1.5 h-1.5 rounded-full bg-neutral-400 animate-pulse"></span>
+        <div class="flex items-center gap-3 text-neutral-600 font-sans text-xs uppercase tracking-widest font-medium">
+          <span class="w-1.5 h-1.5 rounded-full bg-neutral-500 animate-pulse"></span>
           <span>Writings · Coming Soon</span>
         </div>
-        <p class="font-sans text-xs md:text-sm text-neutral-600 font-light pl-4 leading-relaxed max-w-xl">
+        <p class="font-sans text-xs md:text-sm text-neutral-700 font-light pl-4 leading-relaxed max-w-xl">
           Still writing...
         </p>
       </div>
@@ -361,24 +367,25 @@ function renderBlogsList() {
   container.innerHTML = featured
     .map(
       (b) => `
-    <article
-      class="border-b border-neutral-200 pb-5 last:border-b-0 cursor-pointer group outline-none focus-visible:ring-1 focus-visible:ring-neutral-900"
-      data-open-post="${escapeHtml(b.id)}"
-      role="button"
-      tabindex="0"
-      aria-label="Read working paper: ${escapeHtml(b.title)}"
-    >
-      <div class="flex justify-between items-baseline font-sans text-xs text-neutral-500">
-        <span class="font-sans text-neutral-600 font-medium">${b.tags.slice(0, 2).map((t) => escapeHtml(t)).join(" · ")}</span>
-        <span class="font-mono text-[11px] text-neutral-400">${escapeHtml(b.date)}</span>
-      </div>
-      <h3 class="font-serif text-xl md:text-2xl mt-1.5 font-normal text-neutral-900 group-hover:text-neutral-500 transition-colors flex items-center justify-between">
-        <span>${escapeHtml(b.title)}</span>
-        <span class="text-xs font-sans text-neutral-400 opacity-0 group-hover:opacity-100 transition-opacity">Read Note →</span>
-      </h3>
-      <p class="font-sans text-xs md:text-sm text-neutral-600 mt-1 leading-relaxed font-light">
-        ${escapeHtml(b.excerpt)}
-      </p>
+    <article class="border-b border-neutral-200 pb-5 last:border-b-0">
+      <button
+        type="button"
+        class="w-full text-left cursor-pointer group bg-transparent"
+        data-open-post="${escapeHtml(b.id)}"
+        aria-label="Read working paper: ${escapeHtml(b.title)}"
+      >
+        <div class="flex justify-between items-baseline font-sans text-xs text-neutral-600">
+          <span class="font-sans text-neutral-700 font-medium">${b.tags.slice(0, 2).map((t) => escapeHtml(t)).join(" · ")}</span>
+          <span class="font-mono text-[11px] text-neutral-600">${escapeHtml(b.date)}</span>
+        </div>
+        <h3 class="font-serif text-xl md:text-2xl mt-1.5 font-normal text-neutral-900 group-hover:text-neutral-600 transition-colors flex items-center justify-between">
+          <span>${escapeHtml(b.title)}</span>
+          <span class="text-xs font-sans text-neutral-600 opacity-0 group-hover:opacity-100 transition-opacity" aria-hidden="true">Read Note →</span>
+        </h3>
+        <p class="font-sans text-xs md:text-sm text-neutral-700 mt-1 leading-relaxed font-light">
+          ${escapeHtml(b.excerpt)}
+        </p>
+      </button>
     </article>
   `
     )

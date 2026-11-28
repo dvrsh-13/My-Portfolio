@@ -299,6 +299,20 @@ body.is-tabbing [role="button"]:focus-visible {
   outline-offset: 3px;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .to-link-underline::after,
+  .from-link-underline::after,
+  .work-item,
+  .work-item-arrow,
+  #fullscreen-menu {
+    transition: none !important;
+  }
+
+  .animate-pulse {
+    animation: none !important;
+  }
+}
+
 /* Custom Cursor: Hide default OS pointer on main portfolio experience ONLY */
 @media (pointer: fine) and (prefers-reduced-motion: no-preference) {
   body.has-custom-cursor,

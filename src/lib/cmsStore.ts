@@ -10,6 +10,7 @@ import {
   type EducationItem,
   type BlogItem,
 } from "../data/portfolioData";
+import { deepClone, hasDangerousKeys, sanitizeEmail, sanitizeHttpUrl } from "./utils";
 
 const STORAGE_KEYS = {
   SETTINGS: "folio_cms_settings_v3",
@@ -72,25 +73,58 @@ export class CMSStore {
     }
   }
 
-  public reloadAllFromStorage() {
-    this.settings = this.loadFromStorage(STORAGE_KEYS.SETTINGS, INITIAL_SETTINGS);
-    if (this.settings.name === "DEV PATEL" || this.settings.name === "DEVARSH VINOD" || this.settings.email === "devpatel.cs.math@gmail.com") {
-      this.settings.name = "Devarsh Vinod";
-      if (this.settings.email === "devpatel.cs.math@gmail.com") this.settings.email = "devarsh.vinod@outlook.com";
-      this.saveToStorage(STORAGE_KEYS.SETTINGS, this.settings);
+  private sanitizeSettings(candidate: Partial<SiteSettings>, base: SiteSettings): SiteSettings {
+    const clampLimit = (val: unknown, fallback: number) => {
+      const n = Number(val);
+      return Number.isFinite(n) ? Math.max(1, Math.min(10, Math.round(n))) : fallback;
+    };
+
+    return {
+      name: typeof candidate.name === "string" && candidate.name.trim() ? candidate.name.trim() : base.name,
+      status: typeof candidate.status === "string" && candidate.status.trim() ? candidate.status.trim() : base.status,
+      title: typeof candidate.title === "string" && candidate.title.trim() ? candidate.title.trim() : base.title,
+      bio: typeof candidate.bio === "string" && candidate.bio.trim() ? candidate.bio.trim() : base.bio,
+      location:
+        typeof candidate.location === "string" && candidate.location.trim()
+          ? candidate.location.trim()
+          : base.location,
+      email: sanitizeEmail(candidate.email, base.email),
+      github: sanitizeHttpUrl(candidate.github, base.github),
+      linkedin: sanitizeHttpUrl(candidate.linkedin, base.linkedin),
+      featuredProjectsLimit: clampLimit(candidate.featuredProjectsLimit, base.featuredProjectsLimit),
+      featuredExperienceLimit: clampLimit(candidate.featuredExperienceLimit, base.featuredExperienceLimit),
+      featuredBlogsLimit: clampLimit(candidate.featuredBlogsLimit, base.featuredBlogsLimit),
+    };
+  }
+
+  private isValidStoredShape<T>(parsed: unknown, fallback: T): parsed is T {
+    if (hasDangerousKeys(parsed)) return false;
+    if (Array.isArray(fallback)) {
+      return (
+        Array.isArray(parsed) &&
+        parsed.every((item) => item !== null && typeof item === "object" && !Array.isArray(item))
+      );
     }
+    return Boolean(parsed && typeof parsed === "object" && !Array.isArray(parsed));
+  }
+
+  public reloadAllFromStorage() {
+    this.settings = this.sanitizeSettings(
+      this.loadFromStorage(STORAGE_KEYS.SETTINGS, INITIAL_SETTINGS),
+      INITIAL_SETTINGS
+    );
     this.projects = this.loadFromStorage(STORAGE_KEYS.PROJECTS, INITIAL_PROJECTS);
     this.experience = this.loadFromStorage(STORAGE_KEYS.EXPERIENCE, INITIAL_EXPERIENCE);
     this.education = this.loadFromStorage(STORAGE_KEYS.EDUCATION, INITIAL_EDUCATION);
     this.blogs = this.loadFromStorage(STORAGE_KEYS.BLOGS, INITIAL_BLOGS);
 
-    // One-time auto-migration to backfill comp-m3-challenge for users with legacy cached storage
+    // One-time auto-migration to backfill missing default experience items for cached sessions
     const MIGRATION_KEY = "folio_cms_migrated_v2";
     if (typeof window !== "undefined" && !window.localStorage.getItem(MIGRATION_KEY)) {
       const existingExpIds = new Set(this.experience.map((e) => e.id));
       const missingExp = INITIAL_EXPERIENCE.filter((e) => !existingExpIds.has(e.id));
       if (missingExp.length > 0) {
-        this.experience = [...this.experience, ...missingExp];
+        this.experience = [...this.experience, ...deepClone(missingExp)];
         this.saveToStorage(STORAGE_KEYS.EXPERIENCE, this.experience);
       }
       try {
@@ -113,7 +147,11 @@ export class CMSStore {
       if (typeof window !== "undefined" && window.localStorage) {
         const saved = localStorage.getItem(key);
         if (saved) {
-          return JSON.parse(saved) as T;
+          const parsed: unknown = JSON.parse(saved);
+          if (this.isValidStoredShape(parsed, fallback)) {
+            return parsed;
+          }
+          console.warn(`[CMS] Ignored invalid stored payload for ${key}`);
         }
       }
     } catch (e) {
@@ -122,14 +160,15 @@ export class CMSStore {
 
     if (this.memoryFallback[key]) {
       try {
-        return JSON.parse(this.memoryFallback[key]) as T;
+        const parsed: unknown = JSON.parse(this.memoryFallback[key]);
+        if (this.isValidStoredShape(parsed, fallback)) {
+          return parsed;
+        }
       } catch {
         // Fall back to default
       }
     }
-    return typeof structuredClone === "function"
-      ? structuredClone(fallback)
-      : (JSON.parse(JSON.stringify(fallback)) as T);
+    return deepClone(fallback);
   }
 
   private saveToStorage<T>(key: string, value: T) {
@@ -210,7 +249,7 @@ export class CMSStore {
 
   // --- Setters / Mutations ---
   public updateSettings(newSettings: Partial<SiteSettings>) {
-    this.settings = { ...this.settings, ...newSettings };
+    this.settings = this.sanitizeSettings({ ...this.settings, ...newSettings }, this.settings);
     this.saveToStorage(STORAGE_KEYS.SETTINGS, this.settings);
     this.notify();
   }
@@ -317,11 +356,11 @@ export class CMSStore {
 
   // Reset to default
   public resetToDefaults() {
-    this.settings = { ...INITIAL_SETTINGS };
-    this.projects = [...INITIAL_PROJECTS];
-    this.experience = [...INITIAL_EXPERIENCE];
-    this.education = [...INITIAL_EDUCATION];
-    this.blogs = [...INITIAL_BLOGS];
+    this.settings = deepClone(INITIAL_SETTINGS);
+    this.projects = deepClone(INITIAL_PROJECTS);
+    this.experience = deepClone(INITIAL_EXPERIENCE);
+    this.education = deepClone(INITIAL_EDUCATION);
+    this.blogs = deepClone(INITIAL_BLOGS);
 
     this.saveToStorage(STORAGE_KEYS.SETTINGS, this.settings);
     this.saveToStorage(STORAGE_KEYS.PROJECTS, this.projects);
@@ -434,28 +473,14 @@ export const INITIAL_BLOGS: BlogItem[] = ${JSON.stringify(this.blogs, null, 2)};
         throw new Error("Root JSON structure must be a non-null object");
       }
 
-      // Guard against prototype pollution keys on parsed object
-      const dangerousKeys = ["__proto__", "constructor", "prototype"];
-      if (Object.keys(data).some((k) => dangerousKeys.includes(k))) {
-        throw new Error("Unauthorized root key detected in JSON payload");
+      // Guard against prototype pollution keys anywhere in the parsed JSON payload
+      if (hasDangerousKeys(data)) {
+        throw new Error("Unauthorized key detected in JSON payload");
       }
 
       // 1. Settings validation & sanitization
       if (data.settings && typeof data.settings === "object" && !Array.isArray(data.settings)) {
-        const s = data.settings;
-        this.settings = {
-          name: typeof s.name === "string" && s.name.trim() ? s.name.trim() : this.settings.name,
-          status: typeof s.status === "string" && s.status.trim() ? s.status.trim() : this.settings.status,
-          title: typeof s.title === "string" && s.title.trim() ? s.title.trim() : this.settings.title,
-          bio: typeof s.bio === "string" && s.bio.trim() ? s.bio.trim() : this.settings.bio,
-          location: typeof s.location === "string" && s.location.trim() ? s.location.trim() : this.settings.location,
-          email: typeof s.email === "string" && s.email.trim() ? s.email.trim() : this.settings.email,
-          github: typeof s.github === "string" && s.github.trim() ? s.github.trim() : this.settings.github,
-          linkedin: typeof s.linkedin === "string" && s.linkedin.trim() ? s.linkedin.trim() : this.settings.linkedin,
-          featuredProjectsLimit: Math.max(1, Math.min(10, Number(s.featuredProjectsLimit) || 3)),
-          featuredExperienceLimit: Math.max(1, Math.min(10, Number(s.featuredExperienceLimit) || 3)),
-          featuredBlogsLimit: Math.max(1, Math.min(10, Number(s.featuredBlogsLimit) || 3)),
-        };
+        this.settings = this.sanitizeSettings(data.settings as Partial<SiteSettings>, this.settings);
         this.saveToStorage(STORAGE_KEYS.SETTINGS, this.settings);
       }
 

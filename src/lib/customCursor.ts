@@ -78,11 +78,16 @@ export function initCustomCursor() {
       return railBg === "#ffffff" || railBg === "#fff";
     }
 
-    // Check horizontal panel underlying the pointer position
+    // Use cached active panel theme on desktop to avoid forced layout reflows on pointermove
+    if (window.innerWidth >= 768 && document.body.dataset.activeLight) {
+      return document.body.dataset.activeLight === "true";
+    }
+
+    // Mobile fallback
     for (let i = 0; i < panels.length; i++) {
       const p = panels[i];
       const rect = p.getBoundingClientRect();
-      if (rect.left <= clientX && rect.right > clientX) {
+      if (rect.top <= clientY && rect.bottom > clientY) {
         const bg = (p.dataset.headerBg || "").toLowerCase().trim();
         return bg === "#ffffff" || bg === "#fff";
       }

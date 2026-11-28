@@ -1,7 +1,8 @@
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import Snap from "lenis/snap";
 import { getLenis } from "./smoothScroll";
-import { checkPanelEntrances } from "./panelAnimations";
+import { triggerPanelEntranceByElement, checkPanelEntrances } from "./panelAnimations";
 import { updateCursorThemeExternal } from "./customCursor";
 
 gsap.registerPlugin(ScrollTrigger);
@@ -23,12 +24,30 @@ export function getHorizontalTrigger(): ScrollTrigger | null {
   return activeTrigger;
 }
 
+function applyPanelTheme(panel: HTMLElement) {
+  if (!headerElement || panel === activeThemePanel) return;
+  activeThemePanel = panel;
+
+  const bg = panel.dataset.headerBg || "#000000";
+  const text = panel.dataset.headerText || "#ffffff";
+  const border = panel.dataset.headerBorder || "#222222";
+
+  headerElement.style.setProperty("--header-bg", bg);
+  headerElement.style.setProperty("--header-text", text);
+  headerElement.style.setProperty("--header-border", border);
+  headerElement.style.color = text;
+  headerElement.style.backgroundColor = bg;
+  headerElement.style.borderColor = border;
+
+  const isLight = bg.toLowerCase().trim() === "#ffffff" || bg.toLowerCase().trim() === "#fff";
+  document.body.dataset.activeLight = isLight ? "true" : "false";
+}
+
 export function updateRailTheme() {
   if (!headerElement || !panelElements.length) return;
 
   const isDesktop = window.innerWidth >= 768;
   const headerRect = headerElement.getBoundingClientRect();
-  // Chapter theme triggers 2px under the sidebar edge
   const triggerPoint = isDesktop
     ? Math.max(0, headerRect.right - 2)
     : Math.max(0, headerRect.bottom - 2);
@@ -40,34 +59,26 @@ export function updateRailTheme() {
       : rect.top <= triggerPoint && rect.bottom > triggerPoint;
 
     if (coversPoint) {
-      if (panel === activeThemePanel) break; // Avoid redundant DOM writes
-      activeThemePanel = panel;
-
-      const bg = panel.dataset.headerBg || "#000000";
-      const text = panel.dataset.headerText || "#ffffff";
-      const border = panel.dataset.headerBorder || "#222222";
-
-      headerElement.style.setProperty("--header-bg", bg);
-      headerElement.style.setProperty("--header-text", text);
-      headerElement.style.setProperty("--header-border", border);
-      headerElement.style.color = text;
-      headerElement.style.backgroundColor = bg;
-      headerElement.style.borderColor = border;
+      applyPanelTheme(panel);
       break;
     }
   }
 }
 
+const easeInOutCubic = (t: number) =>
+  t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
 export function scrollToSection(
   targetId: string,
   options: { duration?: number; immediate?: boolean } = {}
 ) {
+
   const prefersReducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const {
-    duration = prefersReducedMotion ? 0 : 1.2,
+    duration = prefersReducedMotion ? 0 : 1.05,
     immediate = prefersReducedMotion,
   } = options;
   const cleanId = targetId.replace(/^#/, "");
@@ -90,9 +101,9 @@ export function scrollToSection(
         if (masterTimeline) masterTimeline.progress(0);
         window.scrollTo(0, 0);
         lenis?.scrollTo(0, { immediate: true });
-        updateRailTheme();
+        if (panelElements[0]) applyPanelTheme(panelElements[0]);
       } else if (lenis) {
-        lenis.scrollTo(0, { duration });
+        lenis.scrollTo(0, { duration, easing: easeInOutCubic });
       } else {
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
@@ -109,13 +120,8 @@ export function scrollToSection(
 
     if (centerGeometry) {
       const { phase1Dist, zoomDuration, totalScroll } = centerGeometry;
-      let timelineOffset: number;
-
-      if (targetOffset <= phase1Dist) {
-        timelineOffset = targetOffset;
-      } else {
-        timelineOffset = targetOffset + zoomDuration;
-      }
+      const timelineOffset =
+        targetOffset <= phase1Dist ? targetOffset : targetOffset + zoomDuration;
 
       progress = Math.min(1, Math.max(0, timelineOffset / totalScroll));
       targetScrollY = trigger.start + progress * (trigger.end - trigger.start);
@@ -130,9 +136,9 @@ export function scrollToSection(
       }
       window.scrollTo(0, targetScrollY);
       lenis?.scrollTo(targetScrollY, { immediate: true });
-      updateRailTheme();
+      applyPanelTheme(targetEl);
     } else if (lenis) {
-      lenis.scrollTo(targetScrollY, { duration });
+      lenis.scrollTo(targetScrollY, { duration, easing: easeInOutCubic });
     } else {
       window.scrollTo({ top: targetScrollY, behavior: "smooth" });
     }
@@ -143,7 +149,7 @@ export function scrollToSection(
         window.scrollTo(0, 0);
         lenis?.scrollTo(0, { immediate: true });
       } else if (lenis) {
-        lenis.scrollTo(0, { duration });
+        lenis.scrollTo(0, { duration, easing: easeInOutCubic });
       } else {
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
@@ -158,7 +164,7 @@ export function scrollToSection(
       window.scrollTo(0, Math.max(0, top));
       lenis?.scrollTo(Math.max(0, top), { immediate: true });
     } else if (lenis) {
-      lenis.scrollTo(targetEl, { offset: -headerHeight, duration });
+      lenis.scrollTo(targetEl, { offset: -headerHeight, duration, easing: easeInOutCubic });
     } else {
       const top = targetEl.getBoundingClientRect().top + window.scrollY - headerHeight;
       window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
@@ -166,36 +172,13 @@ export function scrollToSection(
   }
 }
 
-function computeSmartSnap(value: number, points: number[], direction: number): number {
-  if (points.length <= 1) return value;
-  if (value <= points[0]) return points[0];
-  if (value >= points[points.length - 1]) return points[points.length - 1];
-
-  let idx = 0;
-  for (let i = 0; i < points.length - 1; i++) {
-    if (value >= points[i] && value <= points[i + 1]) {
-      idx = i;
-      break;
-    }
-  }
-
-  const pPrev = points[idx];
-  const pNext = points[idx + 1];
-  const span = pNext - pPrev;
-  if (span <= 0.0001) return pPrev;
-
-  const fraction = (value - pPrev) / span;
-
-  // Directional intelligence:
-  // When scrolling forward (direction > 0): if 20% or more towards next chapter, snap forward
-  // When scrolling backward (direction < 0): if 20% or more towards previous chapter, snap backward
-  if (direction > 0) {
-    return fraction >= 0.2 ? pNext : pPrev;
-  } else if (direction < 0) {
-    return fraction <= 0.8 ? pPrev : pNext;
-  }
-
-  return fraction >= 0.5 ? pNext : pPrev;
+function isBlockingOverlayOpen(): boolean {
+  const menu = document.getElementById("fullscreen-menu");
+  if (menu && menu.getAttribute("aria-hidden") === "false") return true;
+  return ["#vertical-archive-view", "#vertical-article-view", "#vertical-project-view"].some((sel) => {
+    const el = document.querySelector<HTMLElement>(sel);
+    return Boolean(el && el.style.display !== "none" && el.getAttribute("aria-hidden") !== "true");
+  });
 }
 
 export function initHorizontalTrack() {
@@ -211,6 +194,9 @@ export function initHorizontalTrack() {
 
   if (!pinContainer || !track) return () => {};
 
+  // GPU layer promotion for jitter-free horizontal track translation
+  track.style.willChange = "transform";
+
   // Support direct static panel preview for headless capture and testing
   const urlPanel = new URLSearchParams(window.location.search).get("panel");
   if (urlPanel) {
@@ -223,174 +209,218 @@ export function initHorizontalTrack() {
       const offset = targetIndex >= 0 ? targetIndex * window.innerWidth : target.offsetLeft;
 
       track.style.transform = `translate3d(-${offset}px, 0, 0)`;
-      const bg = target.dataset.headerBg || "#000000";
-      const text = target.dataset.headerText || "#ffffff";
-      const border = target.dataset.headerBorder || "#222222";
-      if (headerElement) {
-        headerElement.style.setProperty("--header-bg", bg);
-        headerElement.style.setProperty("--header-text", text);
-        headerElement.style.setProperty("--header-border", border);
-        headerElement.style.color = text;
-        headerElement.style.backgroundColor = bg;
-        headerElement.style.borderColor = border;
-      }
+      applyPanelTheme(target);
       return () => {};
     }
   }
 
+  let activePanelIdx = 0;
+  let visibleDesktopPanels: HTMLElement[] = [];
+
   const mm = gsap.matchMedia();
 
   mm.add("(min-width: 768px)", () => {
-    const prefersReducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
     const getScrollDistance = () => track.scrollWidth - window.innerWidth;
+    visibleDesktopPanels = Array.from(track.querySelectorAll<HTMLElement>(".horizontal-panel"));
 
     masterTimeline = gsap.timeline({
       defaults: { ease: "none" },
     });
 
     const scrollDist = getScrollDistance();
+    let totalTimelineDist = scrollDist;
+    let p1Dist = 0;
+    let zDuration = 0;
 
     if (centerSection && centerMedia && centerLeftWord && centerRightWord) {
-      const panelList = Array.from(track.querySelectorAll<HTMLElement>(".horizontal-panel"));
-      const centerIndex = panelList.indexOf(centerSection);
-      const sectionOffset = centerIndex >= 0 ? centerIndex * window.innerWidth : centerSection.offsetLeft;
+      const centerIndex = visibleDesktopPanels.indexOf(centerSection);
+      const sectionOffset =
+        centerIndex >= 0 ? centerIndex * window.innerWidth : centerSection.offsetLeft;
 
       const centeredX = -(sectionOffset - (window.innerWidth - centerSection.offsetWidth) / 2);
-      const phase1Dist = Math.max(0, -centeredX);
-      const phase3Dist = Math.max(0, scrollDist - phase1Dist);
-      const zoomDuration = window.innerHeight * 1.1;
-      const totalScroll = scrollDist + zoomDuration;
+      p1Dist = Math.max(0, -centeredX);
+      const phase3Dist = Math.max(0, scrollDist - p1Dist);
+      zDuration = window.innerHeight * 1.1;
+      totalTimelineDist = scrollDist + zDuration;
 
       const mediaW = centerMedia.offsetWidth || 560;
       const mediaH = centerMedia.offsetHeight || 350;
-      const fullScreenScale = Math.max(window.innerWidth / mediaW, window.innerHeight / mediaH) * 1.15;
+      const fullScreenScale =
+        Math.max(window.innerWidth / mediaW, window.innerHeight / mediaH) * 1.15;
 
       centerGeometry = {
-        phase1Dist,
-        zoomDuration,
-        totalScroll,
+        phase1Dist: p1Dist,
+        zoomDuration: zDuration,
+        totalScroll: totalTimelineDist,
         scrollDist,
       };
 
-      // Base states
-      gsap.set(centerMedia, { scale: 0, opacity: 0, transformOrigin: "center center" });
-      gsap.set(centerLeftWord, { x: 0, opacity: 1 });
-      gsap.set(centerRightWord, { x: 0, opacity: 1 });
+      gsap.set(centerMedia, { scale: 0, opacity: 0, transformOrigin: "center center", force3D: true });
+      gsap.set(centerLeftWord, { x: 0, opacity: 1, force3D: true });
+      gsap.set(centerRightWord, { x: 0, opacity: 1, force3D: true });
 
-      // Phase 1: Track scrolls to center section
-      masterTimeline.fromTo(track, { x: 0 }, { x: centeredX, duration: phase1Dist });
+      masterTimeline.fromTo(track, { x: 0 }, { x: centeredX, duration: p1Dist, force3D: true });
 
-      // Phase 2: Pause track scroll, expand center media, fly text outwards to complete fade
       masterTimeline.addLabel("centerPause");
       masterTimeline.fromTo(
         centerMedia,
         { scale: 0, opacity: 0 },
-        { scale: fullScreenScale, opacity: 1, duration: zoomDuration, ease: "power2.inOut" },
+        { scale: fullScreenScale, opacity: 1, duration: zDuration, ease: "power1.inOut", force3D: true },
         "centerPause"
       );
       masterTimeline.fromTo(
         centerLeftWord,
         { x: 0, opacity: 1 },
-        { x: -window.innerWidth * 0.75, opacity: 0, duration: zoomDuration, ease: "power2.inOut" },
+        { x: -window.innerWidth * 0.75, opacity: 0, duration: zDuration, ease: "power1.inOut", force3D: true },
         "centerPause"
       );
       masterTimeline.fromTo(
         centerRightWord,
         { x: 0, opacity: 1 },
-        { x: window.innerWidth * 0.75, opacity: 0, duration: zoomDuration, ease: "power2.inOut" },
+        { x: window.innerWidth * 0.75, opacity: 0, duration: zDuration, ease: "power1.inOut", force3D: true },
         "centerPause"
       );
 
-      // Phase 3: Resume track scroll to end
-      masterTimeline.fromTo(track, { x: centeredX }, { x: -scrollDist, duration: phase3Dist });
-
-      // Compute subtle magnetic snap points corresponding to each chapter
-      const snapPoints = panelList.map((_, idx) => {
-        const targetOffset = idx * window.innerWidth;
-        const timelineOffset = targetOffset <= phase1Dist ? targetOffset : targetOffset + zoomDuration;
-        return Math.min(1, Math.max(0, timelineOffset / totalScroll));
-      });
-      // Add snap point for completed transition card preview
-      snapPoints.push(Math.min(1, Math.max(0, (phase1Dist + zoomDuration) / totalScroll)));
-      const uniqueSnapPoints = Array.from(new Set(snapPoints.map((p) => Number(p.toFixed(4))))).sort(
-        (a, b) => a - b
-      );
-
-      activeTrigger = ScrollTrigger.create({
-        trigger: pinContainer,
-        animation: masterTimeline,
-        start: "top top",
-        end: () => `+=${totalScroll}`,
-        pin: true,
-        scrub: prefersReducedMotion ? 0 : 1,
-        anticipatePin: 1,
-        invalidateOnRefresh: true,
-        snap: prefersReducedMotion
-          ? undefined
-          : {
-              snapTo: (val: number) => {
-                const dir = activeTrigger ? activeTrigger.direction : 0;
-                return computeSmartSnap(val, uniqueSnapPoints, dir);
-              },
-              duration: { min: 0.25, max: 0.55 },
-              delay: 0.35,
-              ease: "power2.out",
-              inertia: false,
-            },
-        onUpdate: (self) => {
-          if (progressBar) {
-            progressBar.style.transform = `scaleY(${self.progress})`;
-          }
-          updateRailTheme();
-          checkPanelEntrances();
-          updateCursorThemeExternal();
-        },
-      });
+      masterTimeline.fromTo(track, { x: centeredX }, { x: -scrollDist, duration: phase3Dist, force3D: true });
     } else {
-      masterTimeline.fromTo(track, { x: 0 }, { x: () => -getScrollDistance() });
-
-      const fallbackSnapPoints = panelElements.map((_, idx) =>
-        panelElements.length > 1 ? idx / (panelElements.length - 1) : 0
-      );
-
-      activeTrigger = ScrollTrigger.create({
-        trigger: pinContainer,
-        animation: masterTimeline,
-        start: "top top",
-        end: () => `+=${getScrollDistance()}`,
-        pin: true,
-        scrub: prefersReducedMotion ? 0 : 1,
-        anticipatePin: 1,
-        invalidateOnRefresh: true,
-        snap: prefersReducedMotion
-          ? undefined
-          : {
-              snapTo: (val: number) => {
-                const dir = activeTrigger ? activeTrigger.direction : 0;
-                return computeSmartSnap(val, fallbackSnapPoints, dir);
-              },
-              duration: { min: 0.25, max: 0.55 },
-              delay: 0.35,
-              ease: "power2.out",
-              inertia: false,
-            },
-        onUpdate: (self) => {
-          if (progressBar) {
-            progressBar.style.transform = `scaleY(${self.progress})`;
-          }
-          updateRailTheme();
-          checkPanelEntrances();
-          updateCursorThemeExternal();
-        },
-      });
+      masterTimeline.fromTo(track, { x: 0 }, { x: () => -getScrollDistance(), force3D: true });
     }
 
-    // Set initial rail theme immediately on desktop mount
-    updateRailTheme();
+    const syncActivePanelFromProgress = (progress: number) => {
+      const timelinePos = progress * totalTimelineDist;
+      const horizontalX =
+        zDuration > 0
+          ? timelinePos <= p1Dist
+            ? timelinePos
+            : timelinePos <= p1Dist + zDuration
+              ? p1Dist
+              : timelinePos - zDuration
+          : timelinePos;
+
+      const vw = window.innerWidth || 1440;
+      const railIdx = Math.min(
+        visibleDesktopPanels.length - 1,
+        Math.max(0, Math.floor((horizontalX + 62) / vw))
+      );
+      const centerIdx = Math.min(
+        visibleDesktopPanels.length - 1,
+        Math.max(0, Math.floor((horizontalX + vw * 0.5) / vw))
+      );
+
+      if (visibleDesktopPanels[railIdx] && visibleDesktopPanels[railIdx] !== activeThemePanel) {
+        applyPanelTheme(visibleDesktopPanels[railIdx]);
+        updateCursorThemeExternal();
+      }
+      if (visibleDesktopPanels[centerIdx]) {
+        activePanelIdx = centerIdx;
+        triggerPanelEntranceByElement(visibleDesktopPanels[centerIdx]);
+      }
+    };
+
+    activeTrigger = ScrollTrigger.create({
+      trigger: pinContainer,
+      animation: masterTimeline,
+      start: "top top",
+      end: () => `+=${totalTimelineDist}`,
+      pin: true,
+      scrub: true,
+      invalidateOnRefresh: true,
+      onUpdate: (self) => {
+        if (progressBar) {
+          progressBar.style.transform = `scaleY(${self.progress})`;
+        }
+        syncActivePanelFromProgress(self.progress);
+      },
+    });
+
+    if (visibleDesktopPanels[0]) {
+      applyPanelTheme(visibleDesktopPanels[0]);
+      activePanelIdx = 0;
+    }
+
+    const lenis = getLenis();
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let snapInstance: Snap | null = null;
+    let removeSnapPoints: Array<() => void> = [];
+
+    const syncSnapPoints = () => {
+      removeSnapPoints.forEach((fn) => fn());
+      removeSnapPoints = [];
+      if (!snapInstance || !activeTrigger) return;
+
+      snapInstance.options.distanceThreshold = Math.round((window.innerWidth || 1440) * 0.42);
+      const total = activeTrigger.end - activeTrigger.start;
+      for (let idx = 0; idx < visibleDesktopPanels.length; idx++) {
+        const targetOffset = idx * window.innerWidth;
+        const timelineOffset =
+          zDuration > 0 && targetOffset > p1Dist ? targetOffset + zDuration : targetOffset;
+        const p =
+          totalTimelineDist > 0 ? Math.min(1, Math.max(0, timelineOffset / totalTimelineDist)) : 0;
+        removeSnapPoints.push(snapInstance.add(Math.round(activeTrigger.start + p * total)));
+      }
+    };
+
+    if (lenis && !prefersReducedMotion) {
+      snapInstance = new Snap(lenis, {
+        type: "proximity",
+        distanceThreshold: Math.round((window.innerWidth || 1440) * 0.42),
+        debounce: 300,
+        lerp: 0.045,
+      });
+      syncSnapPoints();
+      ScrollTrigger.addEventListener("refresh", syncSnapPoints);
+    }
+
+    return () => {
+      ScrollTrigger.removeEventListener("refresh", syncSnapPoints);
+      removeSnapPoints.forEach((fn) => fn());
+      removeSnapPoints = [];
+      snapInstance?.destroy();
+      snapInstance = null;
+    };
   });
+
+  // Desktop ArrowLeft / ArrowRight chapter navigation
+  const onDesktopKeydown = (e: KeyboardEvent) => {
+    if (window.innerWidth < 768 || isBlockingOverlayOpen()) return;
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+      return;
+    }
+
+    const panels = visibleDesktopPanels.length ? visibleDesktopPanels : panelElements;
+    if (!panels.length) return;
+
+    const nextIdx =
+      e.key === "ArrowRight"
+        ? Math.min(panels.length - 1, activePanelIdx + 1)
+        : Math.max(0, activePanelIdx - 1);
+
+    if (nextIdx !== activePanelIdx) {
+      e.preventDefault();
+      const targetPanel = panels[nextIdx];
+      const targetKey = targetPanel.id || targetPanel.dataset.section || "hero";
+      scrollToSection(targetKey, { duration: 0.85 });
+    }
+  };
+  window.addEventListener("keydown", onDesktopKeydown);
+
+  // Ensure keyboard Tab into off-screen panels scrolls the horizontal track to keep focus visible
+  const onPanelFocusIn = (e: FocusEvent) => {
+    if (window.innerWidth < 768 || isBlockingOverlayOpen()) return;
+    const panel = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-horizontal-panel]");
+    if (!panel) return;
+    const idx = visibleDesktopPanels.indexOf(panel);
+    if (idx !== -1 && idx !== activePanelIdx) {
+      const targetKey = panel.id || panel.dataset.section || "hero";
+      scrollToSection(targetKey, { duration: 0.55 });
+    }
+  };
+  track.addEventListener("focusin", onPanelFocusIn);
 
   // Mobile real-time scroll progress tracking
   const updateMobileProgress = () => {
@@ -398,6 +428,7 @@ export function initHorizontalTrack() {
       const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
       const progress = maxScroll > 0 ? Math.min(1, Math.max(0, window.scrollY / maxScroll)) : 0;
       progressBar.style.transform = `scaleX(${progress})`;
+      checkPanelEntrances();
     }
   };
   window.addEventListener("scroll", updateMobileProgress, { passive: true });
@@ -405,6 +436,8 @@ export function initHorizontalTrack() {
   updateMobileProgress();
 
   return () => {
+    window.removeEventListener("keydown", onDesktopKeydown);
+    track.removeEventListener("focusin", onPanelFocusIn);
     window.removeEventListener("scroll", updateMobileProgress);
     window.removeEventListener("resize", updateMobileProgress);
     activeTrigger?.kill();
